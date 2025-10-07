@@ -1,0 +1,434 @@
+GlowMe — Product Requirements (Prompt-ready)
+1 — Vision
+
+GlowMe is a mobile-first virtual try-on application for iOS and Android that enables users to instantly try outfits on their profile photo (or selfie), view front/back/side/360° renders, share results on social media, and buy from small retailers, stylists and designers. It targets consumers who want realistic online apparel try-on and small apparel sellers who want an easy marketing and conversion channel.
+
+2 — High-level goals / success metrics
+
+Conversion lift for small retailers: +X% purchases per impression.
+
+Daily Active Users (DAU) / Monthly Active Users (MAU) ratio > 20%.
+
+Try-on render latency (per request) ≤ 6 seconds for typical use; interactive 360 experience target ≤ 2s for frame switches.
+
+Support scale: millions of users, multi-region, >100k concurrent sessions with autoscaling.
+
+Privacy & safety: images encrypted at rest; user consent for image reuse.
+
+3 — Target personas
+
+Shopper (end user): wants to try outfits virtually before buying.
+
+Small retailer / stylist / designer: wants to upload outfits and market on social channels.
+
+Admin / Operations: manages users, ads, analytics, retailers.
+
+Platform devops / ML engineer.
+
+4 — Core user stories (must-have)
+
+Sign up: As a user I can sign up with mobile number + email so I can login later.
+
+Acceptance: phone + email stored; verification optional but recommended.
+
+Login with OTP: As a user I can log in via OTP to my phone/email. In local/dev builds OTP can be optional or mocked.
+
+Acceptance: OTP expiry, rate limiting, resend flow.
+
+Profile & selfie: As a user I can create/edit my profile and upload or take an instant selfie (profile photo required).
+
+Acceptance: upload & camera permission, crop/rotate, store multiple profile photos, set primary.
+
+Reset password: As a user I can reset my password via email link or SMS flow.
+
+Acceptance: secure token, expiry, audit log.
+
+Dashboard: As a user I arrive at a dashboard showing "Try On" CTA and previews of previously tried outfits (history).
+
+Acceptance: thumbnails, re-try button, save/remove.
+
+Try-on flow:
+
+Upload outfit image (retailer photo) or paste external link (Instagram / URL).
+
+System analyzes and fits outfit onto user’s profile photo.
+
+Output: high-quality generated images (front, back, side) and a 360° rotatable preview.
+
+Options: buy, share to Whatsapp/Facebook/Twitter/Instagram, save to favorites.
+
+Acceptance: UX shows progress, results gallery, share modal, purchase button.
+
+Retailer onboarding: As a retailer I can sign up, upload outfit catalog (photos + metadata + external links), tag sizes, price, stock.
+
+Acceptance: CSV/bulk upload and single upload, social link import (optional).
+
+Monetization: Basic (free with ads), Premium subscription (ad-free, higher quality renders, priority processing), Ads (in-app placements).
+
+Acceptance: in-app purchase flows integrated with Apple/Google + web payments for retailers.
+
+Admin module: Manage users, retailers, outfits, ad campaigns, RBAC, analytics, moderation, logs.
+
+Acceptance: audit logs, role-based access, user search, content moderation queue.
+
+Security & auth: Strong auth & authorization. Use JWT with refresh tokens, RBAC for admin/retailer/user roles, MFA optional for retailer/admin.
+
+5 — Functional requirements (detailed)
+Authentication & User Management
+
+SignUp: POST /auth/signup {phone, email, name, password (optional)}
+
+Verify OTP: POST /auth/verify-otp
+
+Login OTP: POST /auth/login-otp
+
+Login Password: POST /auth/login
+
+Refresh token & logout endpoints.
+
+Password reset: POST /auth/request-reset -> POST /auth/reset
+
+Profile
+
+GET/PUT /users/{id}/profile
+
+Upload profile photo (multipart), camera capture support
+
+Face validation: ensure photo contains 1 face and meets quality threshold
+
+Store multiple profile images, mark primary
+
+Try-on / Catalog
+
+POST /tryon/upload-outfit {image or url, metadata, retailerId}
+
+POST /tryon/start {userPhotoId, outfitId}
+
+GET /tryon/status/{sessionId}
+
+GET /tryon/result/{sessionId} -> returns front / back / side images + 360 frames + confidence scores + processing metadata
+
+Save/Delete tryon sessions
+
+Retailer / Marketplace
+
+Retailer signup & verification
+
+Retailer product API: CRUD /catalogs and /products
+
+Order / Buy flow: POST /orders {productId, userId, paymentMethod}
+
+Ratings & reviews for products and retailers
+
+Admin
+
+CRUD Users, Retailers, Products
+
+Ad Manager (create ads, target, budget)
+
+RBAC management: Roles: SuperAdmin, Admin, Moderator, RetailerManager
+
+Audit logs, activity feed
+
+Sharing & Social
+
+Share intent for Whatsapp, Facebook, Instagram stories, Twitter
+
+Export images (watermark optional for free users; none for premium)
+
+Deep-linking from retailer posts into try-on flow
+
+6 — ML / Computer-vision requirements
+Core ML tasks
+
+Human segmentation & pose estimation (from user profile photo) — extract silhouette & keypoints.
+
+Garment parsing & segmentation (from outfit photo) — separate garment, topologies, textures.
+
+Cloth transfer / virtual try-on — combine garment onto target body with realistic deformation.
+
+Multi-view synthesis — generate back & side views from single garment and user photo.
+
+3D reconstruction & 360° rotation — produce frames for rotatable 360 viewer.
+
+Fit & size estimation — predict best size recommendation based on user photo + retailer size chart.
+
+Quality & realism scoring — confidence metrics; blur/artifact detection.
+
+On-device vs server: lightweight pre-processing (face detection, cropping) can be on-device. Heavy inference (garment transfer / 3D) on GPU servers.
+
+ML pipeline & infra
+
+Training: PyTorch/TensorFlow models (segmentation, synthesis, NeRF/3D models).
+
+Inference: Serve using Triton or TorchServe on GPU instances. Batch & realtime endpoints.
+
+Cache generated tryon results for repeated views.
+
+Use model versioning (MLflow/DVC), A/B testing for model improvements.
+
+Performance targets
+
+Typical single try-on render (front-only): <6s from queue start.
+
+Full multi-view + 360 batch: <30s (as background job with progress UI).
+
+Support priority queue for premium users (reduced latency).
+
+7 — Data model (simplified schemas)
+
+User {id, name, email, phone, hashed_password, role, created_at}
+
+ProfilePhoto {id, user_id, url, face_landmarks, approved}
+
+Retailer {id, name, contact, verified, social_links}
+
+Product {id, retailer_id, title, description, images[], price, sizes[], tags, stock}
+
+TryonSession {id, user_id, profile_photo_id, product_id, status, result_images[], created_at, model_version}
+
+Order {id, user_id, product_id, amount, status, payment_txn_id}
+
+AdminUser, Role, Permission
+
+AdCampaign {id, creative, target_audience, budget, metrics}
+
+8 — APIs (example endpoints)
+
+POST /auth/signup
+
+POST /auth/send-otp
+
+POST /auth/verify-otp
+
+POST /auth/login
+
+POST /auth/reset-password
+
+GET /dashboard (returns tryon quick actions + history)
+
+POST /tryon/upload-outfit
+
+POST /tryon/start
+
+GET /tryon/result/{id}
+
+POST /retailer/products
+
+POST /orders
+
+GET /admin/users
+
+POST /admin/ads
+
+Include OpenAPI contract for all endpoints in repo.
+
+9 — UX / UI considerations
+
+Clean onboarding with camera permission prompt and sample selfie tips.
+
+Progress UX: show steps (upload → analyze → rendering → results).
+
+Gallery view: front/back/side + 360 carousel scrubber.
+
+Save-to-closet, favorites, share icons, purchase CTA.
+
+Watermarking policy: free users have watermark; premium remove.
+
+Accessibility: color contrast, large tappable buttons, voiceover labels.
+
+10 — Monetization & Revenue Model
+
+Basic (free): Ads in dashboard, watermark on images, limited quality/resolution outputs, queued compute.
+
+Premium (subscription): high-res images, watermark-free, priority GPU queue, unlimited tries, advanced measurement & size recommendation.
+
+Retailer fees:
+
+Listing fee or commission per sale.
+
+Paid promotional slots (featured products).
+
+Advertising: in-app banners, sponsored outfit placements, retailer campaigns (managed via admin).
+
+Enterprise / White-label: merchants pay for API integration / higher throughput.
+
+11 — Admin Module (must have)
+
+User & Retailer management (search, block, ban, KYC status)
+
+Product & Catalog moderation (approve/reject)
+
+Ad Campaign manager (create, schedule, budget tracking)
+
+Analytics dashboard (usage, conversion, LTV per retailer, tryon->buy funnel)
+
+RBAC & audit logs
+
+Support / ticketing integration
+
+System health & job queues monitor
+
+12 — Authentication & Authorization (security)
+
+Use JWT access tokens + rotating refresh tokens (secure cookies on web).
+
+Rate limiting per IP & per user for OTP & tryon requests.
+
+RBAC: roles and permissions for admin features.
+
+Image access control & signed URLs (time-limited).
+
+GDPR/CCPA: image deletion on request, export user data endpoint.
+
+Encrypt images at rest; TLS in transit.
+
+13 — Scalability & Infrastructure (must have)
+
+Architecture: microservices on Kubernetes (EKS/GKE/AKS) or managed serverless for some components.
+
+Storage: object store (S3/MinIO) for images, CDN (CloudFront) for assets.
+
+Datastore: Postgres (metadata), Redis (caching, session), ElasticSearch (search).
+
+Queues: Kafka / RabbitMQ for tryon job queue; separate priority queues for premium.
+
+GPU/Infernce: GPU cluster (AWS G4/G5 or GCP A2) with autoscaling pools; inference servers using Triton.
+
+Autoscaling: horizontal pod autoscaler, node autoscaler, multi-AZ deployment.
+
+Observability: Prometheus + Grafana, ELK/Opensearch for logs, Sentry for errors.
+
+CI/CD: GitLab/GitHub Actions -> helm charts -> staging/prod; Infrastructure as Code (Terraform).
+
+DR & Backups: frequent backups for DB & object metadata; cross-region replication for images.
+
+14 — Privacy & Legal
+
+Explicit consent checkbox for storing user photos and using them for model improvements (opt-in).
+
+Allow users to delete all images (Right to be forgotten).
+
+Privacy policy and terms with clear language for image use.
+
+Age gating: no targeted features for under 13; parental consent flows if required.
+
+15 — Additional world-class feature ideas (ranked & actionable)
+
+AR Live Try-On: Real-time camera overlay for tops/dresses using mobile AR (ARKit/ARCore) for instant fit — great for in-store demos.
+
+Measurement & Size Recommender: Use camera + ML to estimate body measurements and map to retailer size charts to reduce returns.
+
+Fabric Physics / Draping Simulation: Material-aware rendering so cloth flows and drapes realistically (highly premium).
+
+Influencer / Retailer Marketplace: Verified creators can upload outfits, tag their social posts; shoppers can try directly from Instagram links.
+
+Virtual Closet / Outfit Planner: Users save tried items and plan outfits, calendar reminders for events.
+
+Social Feed & Challenges: In-app community with challenges, UGC contests — increases engagement & shareability.
+
+Affiliate Links & Influencer Commissions: Support affiliate codes for influencers; revenue share.
+
+AR Storefront Widgets: Embed try-on widgets for retailer websites & Instagram shopping.
+
+Try-On Analytics for Retailers: Heatmaps for what users try, conversion metrics, size/fit feedback loop.
+
+White-label API / SDK: Let large retailers embed GlowMe try-on in their apps/sites.
+
+16 — Roadmap (MVP → v2 → advanced)
+
+MVP (8–12 weeks):
+
+Cross-platform app (Flutter/React Native) with auth, profile, upload, simple try-on using 2D cloth overlay or basic garment transfer, basic dashboard, retailer onboarding, share, buy via external link.
+
+Minimal admin console, basic analytics, simple monetization (ads).
+
+v1 (3–6 months):
+
+Improved ML: person segmentation + basic garment transfer, multi-view generation (front/back), size estimates, premium queue, payments integration.
+
+Full admin with RBAC, ad manager.
+
+v2 (6–12 months):
+
+3D reconstruction, 360° rotation, AR live try-on, influencer marketplace, advanced retailer analytics, SDK.
+
+Enterprise (12+ months):
+
+Fabric simulation, mass integrations, global scaling, white-label customers.
+
+17 — Suggested tech stack (practical)
+
+Mobile: Flutter (single codebase iOS/Android) or React Native (if web parity wanted). Use native modules for camera & ARKit/ARCore.
+
+Backend: Node.js (Express/NestJS) or Spring Boot (Java) microservices.
+
+ML: Python (PyTorch), Dockerized models, Triton/TorchServe.
+
+DB: Postgres + Redis + S3 (for images).
+
+Infra: AWS (EKS, S3, CloudFront, RDS), Kubernetes, Terraform.
+
+Payments: Stripe + Razorpay (India).
+
+Monitoring: Prometheus + Grafana, Sentry, ELK/Opensearch.
+
+CDN: CloudFront / Fastly.
+
+18 — Non-functional requirements
+
+Latency & SLAs for tryon endpoints (see ML targets).
+
+99.95% uptime for user flows (SLA tiers for retailers).
+
+Horizontal scalability, secure by design, GDPR/CCPA compliance.
+
+Cost-optimized GPU usage: spot instances for non-real-time batch renders.
+
+19 — Testing & QA
+
+Unit tests, integration tests, contract tests for APIs.
+
+End-to-end tests for mobile flows (Detox/Appium).
+
+Visual QA for generated images (automated perceptual diff + manual reviews).
+
+Load testing for try-on queue & auth flows.
+
+20 — Acceptance criteria checklist (quick)
+
+Signup & OTP login works for email & phone; local dev OTP bypass optional.
+
+Profile photo required, with upload & camera capture support.
+
+Try-on flow: outfit upload or external URL accepted; returns generated front/back/side images.
+
+Share to at least Whatsapp & Facebook enabled.
+
+Admin can manage users, ads, RBAC, view analytics.
+
+Payment & order flow (basic) integrated.
+
+System designed with autoscaling GPU inference & CDN.
+
+Privacy controls and delete/export data capability implemented.
+
+21 — Example prompt to hand to developers / code generator (single paragraph)
+
+Build GlowMe, a cross-platform mobile app (iOS & Android) using [Flutter/React Native] with secure phone/email signup and OTP login, profile management with selfie upload/capture, password reset, a dashboard listing past try-ons and a prominent "Try On" CTA. The Try-On flow must accept an outfit image or external link, queue a GPU inference job to segment & transfer the garment onto the user's profile photo, return high-fidelity front/back/side renders and a 360° rotatable viewer, allow saving, sharing to social channels, and purchase via integrated payment. Provide retailer onboarding (catalog upload, social import), admin module with RBAC, ad manager and analytics, a basic free tier (ads & watermark), premium subscription with priority rendering, and infra built on Kubernetes + S3 + GPU inference nodes with autoscaling, CDN, observability and data privacy/deletion features. Include OpenAPI spec, DB schemas, CI/CD, and an ML pipeline design (segmentation, garment parsing, multi-view synthesis, 360 generation). Deliver MVP first (2D garment transfer + share + basic admin) then roadmap for 3D/AR, size recommendations and fabric simulation.
+
+22 — Final recommended “must-haves” I added for production safety & scale
+
+Signed URL & TTL for images, encrypted storage.
+
+Rate limiting and abuse detection on OTP endpoint.
+
+Job queues with priorities & monitoring (so premium users get faster renders).
+
+Model version tagging and A/B test harness.
+
+Image retention policy and user deletion endpoint.
+
+Moderation workflow for retailer uploads (auto flagging + human review).
+
+Clear watermarking & attribution policy for retailer content.
